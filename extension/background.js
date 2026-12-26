@@ -179,11 +179,27 @@ function sendToNativeHost(message, retryCount = 0) {
 }
 
 // Handle commands from native host
+// Firefox unloads background tabs when memory is low, which wipes any
+// half-filled form in them. Opt every tab we are told to drive out of that.
+// The flag lasts until the tab is closed.
+async function keepAwake(tabId) {
+  try {
+    await browser.tabs.update(tabId, { autoDiscardable: false });
+  } catch (error) {
+    // Tab already gone, or a Firefox without autoDiscardable: carry on.
+    console.warn("keepAwake failed for tab", tabId, error.message);
+  }
+}
+
 async function handleCommand(message) {
   const { action, tabId, data } = message;
   let result = { success: false };
 
   try {
+    if (tabId && action !== "closeTab") {
+      await keepAwake(tabId);
+    }
+
     switch (action) {
       case "screenshot":
         result = await takeScreenshot(tabId, data);
@@ -701,6 +717,7 @@ async function createNewTab(data) {
       url: data.url || "about:blank",
       active: data.active !== false
     });
+    await keepAwake(tab.id);
     return {
       success: true,
       tab: { id: tab.id, url: tab.url, title: tab.title }
